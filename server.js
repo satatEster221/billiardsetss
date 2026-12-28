@@ -3,6 +3,8 @@ const { WebSocketServer } = require('ws');
 const TOKEN = process.env.BOT_TOKEN || '';
 const FILE = process.env.STATS_FILE || 'stats.json';
 let stats = {}; try { stats = JSON.parse(fs.readFileSync(FILE)); } catch {}
+const ACH_FILE = process.env.ACHIEVEMENTS_FILE || 'achievements.json';
+let achievements = {}; try { achievements = JSON.parse(fs.readFileSync(ACH_FILE)); } catch {}
 // Хранение рейтинга: Upstash Redis + запасные копии (предыдущая версия, снимки по дням) + копии файлом в Telegram администратору.
 const RURL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), RTOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const ADMIN = String(process.env.ADMIN_ID || '');
@@ -43,9 +45,19 @@ function scheduleBackup() { if (!ADMIN || !TOKEN) return; clearTimeout(backupTim
 async function sendBackup(why) {
   if (!ADMIN || !TOKEN) return false;
   const fd = new FormData(); fd.append('chat_id', ADMIN);
-  fd.append('caption', `Копия рейтинга (${why}). Игроков: ${Object.keys(stats).length}. Чтобы восстановить, отправьте этот файл боту.`);
-  fd.append('document', new Blob([JSON.stringify(stats)], { type: 'application/json' }), `rating-${day()}.json`);
+  fd.append('caption', `Копия рейтинга и достижений (${why}). Игроков: ${Object.keys(stats).length}, с достижениями: ${Object.keys(achievements).length}. Чтобы восстановить, отправьте этот файл боту.`);
+  fd.append('document', new Blob([JSON.stringify({ _v: 2, stats, achievements })], { type: 'application/json' }), `rating-${day()}.json`);
   try { return (await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, { method: 'POST', body: fd }).then(r => r.json())).ok; } catch { return false; }
+}
+// восстановление из файла: рейтинг заменяется, достижения только ДОБАВЛЯЮТСЯ (ничего не удаляется)
+function restoreAny(obj) {
+  if (obj && obj._v === 2) {
+    const n = obj.stats && typeof obj.stats === 'object' && Object.keys(obj.stats).length ? restore(obj.stats) : 0;
+    const ach = obj.achievements && typeof obj.achievements === 'object' ? obj.achievements : {};
+    for (const uid in ach) if (achMerge(String(uid), ach[uid])) achPending.add(String(uid));
+    saveAchFile(); flushAch(); return { stats: n, ach: Object.keys(ach).length };
+  }
+  return { stats: restore(obj), ach: 0 };
 }
 function restore(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 0;
@@ -53,11 +65,80 @@ function restore(obj) {
   stats = obj; maxPlayers = Object.keys(stats).length; save(); return maxPlayers;
 }
 loadStats();
+// ---------- Достижения: хранятся так, чтобы их нельзя было потерять ----------
+// Основное хранилище: хэш Redis `ach`, одно поле на игрока. Запись всегда «объединением» (ничего не удаляется),
+// поэтому сбой загрузки или пустая память не затрут чужие достижения. Плюс журнал `ach:log` (только добавление),
+// ежедневные снимки `ach:snap:ДАТА`, файл на диске и копии файлом в Telegram администратору.
+const ACH_IDS = ['double_hit'];
+const achPending = new Set();
+let achReady = !RURL, achError = '', achFlushing = false;
+const uniqAch = a => [...new Set((Array.isArray(a) ? a : []).filter(x => ACH_IDS.includes(x)))].sort();
+function achMerge(uid, list) { const cur = achievements[uid] || [], next = uniqAch([...cur, ...list]); if (next.length > cur.length) { achievements[uid] = next; return true; } return false; }
+const saveAchFile = () => fs.writeFile(ACH_FILE, JSON.stringify(achievements), () => {});
+async function achPersist(uid) {
+  if (!RURL || !achReady) return;
+  const g = await rcall('', ['HGET', 'ach', uid]); if (g.error) throw new Error(g.error);
+  try { achMerge(uid, JSON.parse(g.result || '[]')); } catch {}     // объединяем с тем, что уже лежит в базе
+  const r = await rcall('/pipeline', [['HSET', 'ach', uid, JSON.stringify(achievements[uid] || [])], ['SET', 'ach:snap:' + day(), JSON.stringify(achievements), 'EX', 2592000]]);
+  const e = [].concat(r).find(x => x && x.error); if (e) throw new Error(e.error);
+}
+async function flushAch() {
+  if (achFlushing || !achReady) return; achFlushing = true;
+  for (const uid of [...achPending]) {
+    try { await achPersist(uid); achPending.delete(uid); achError = ''; }
+    catch (e) { achError = e.message; console.log('Достижения не записались:', e.message); alertAdmin('Достижения не записались в Redis: ' + e.message + '. Они сохранены в памяти и на диске, запись повторится сама.'); break; }
+  }
+  achFlushing = false;
+}
+setInterval(() => { if (achPending.size) flushAch(); }, 30000);
+async function loadAchievements() {
+  if (!RURL) return;
+  try {
+    const h = await rcall('', ['HGETALL', 'ach']); if (h.error) throw new Error(h.error);
+    const arr = h.result || [], remote = {};
+    for (let i = 0; i + 1 < arr.length; i += 2) { try { remote[arr[i]] = uniqAch(JSON.parse(arr[i + 1])); achMerge(arr[i], remote[arr[i]]); } catch {} }
+    const old = await rcall('/get/achievements');                    // прежний формат (один JSON-ключ) подмешиваем без потерь
+    if (old.result) { try { const o = JSON.parse(old.result); for (const uid in o) achMerge(String(uid), o[uid]); } catch {} }
+    achReady = true; achError = '';
+    for (const uid of Object.keys(achievements)) if (JSON.stringify(achievements[uid]) !== JSON.stringify(remote[uid] || [])) achPending.add(uid);
+    console.log('Достижения загружены, игроков:', Object.keys(achievements).length, ', к дозаписи:', achPending.size);
+    saveAchFile(); flushAch();
+  } catch (e) { achError = e.message; console.log('Достижения: Redis недоступен, повтор через 10 с:', e.message); setTimeout(loadAchievements, 10000); }
+}
+loadAchievements();
+// выдаёт достижение один раз; true, если выдано сейчас
+function grantAchievement(uid, id) {
+  if (!ACH_IDS.includes(id) || (achievements[uid] || []).includes(id)) return false;
+  achMerge(uid, [id]); achPending.add(uid); saveAchFile();
+  if (RURL) rcall('', ['RPUSH', 'ach:log', JSON.stringify({ t: Date.now(), uid, id })]).catch(() => {});
+  flushAch(); scheduleBackup(); return true;
+}
+// Кий «Ёлка»: награда за «Двойной удар» (и доступен владельцу ADMIN_ID)
+const canTree = uid => (!!ADMIN && String(uid) === ADMIN) || (achievements[String(uid)] || []).includes('double_hit');
+// проверка «Двойного удара» по ходу матча двух разных людей: сравниваем снимки стола до и после удара
+const grpOf = i => i === 8 ? 'e' : i < 8 ? 's' : 't';
+function checkAchievements(room, me, prev, snap) {
+  const a = room.p[me], b = room.p[1 - me];
+  if (!a || !b || !room.started || a.user.id === b.user.id) return;
+  if (!snap || !Array.isArray(snap.b) || snap.b.length !== 16) return;
+  if ((prev ? prev.turn : room.first) !== me) return;                      // бьёт тот, чья очередь
+  const g = snap.g && snap.g[me]; if (g !== 's' && g !== 't') return;       // группа у игрока уже определена
+  if (typeof snap.msg === 'string' && snap.msg.startsWith('Фол')) return;   // с фолом не считается
+  const wasOn = i => prev && Array.isArray(prev.b) && prev.b[i] ? prev.b[i][2] === 1 : true;
+  let n = 0;
+  for (let i = 1; i < 16; i++) if (i !== 8 && grpOf(i) === g && wasOn(i) && snap.b[i] && snap.b[i][2] === 0) n++;
+  if (n >= 2 && grantAchievement(String(a.user.id), 'double_hit')) send(a.ws, { t: 'ach', id: 'double_hit', unlocked: achievements[String(a.user.id)], tree: true });
+}
 
 const app = express();
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (q, r) => r.json({ ok: true, storage: RURL ? (redisReady ? 'redis' : 'redis НЕ работает: ' + storageError) : 'файл (рейтинг может пропадать)', players: Object.keys(stats).length }));
-app.get('/config', (q, r) => r.json({ bot: process.env.BOT_USERNAME || '', app: process.env.APP_NAME || '' }));
+app.get('/health', (q, r) => r.json({ ok: true, storage: RURL ? (redisReady ? 'redis' : 'redis НЕ работает: ' + storageError) : 'файл (рейтинг может пропадать)', players: Object.keys(stats).length, achievements: { users: Object.keys(achievements).length, storage: RURL ? (achReady ? 'redis' : 'redis НЕ загрузился: ' + achError) : 'файл (пропадёт при обновлении сервера)', pending: achPending.size } }));
+app.get('/config', (q, r) => r.json({ bot: process.env.BOT_USERNAME || '', app: process.env.APP_NAME || '', auth: !!TOKEN }));
+// достижения выдаёт только сервер по ходу матча; клиент может лишь запросить свой список
+app.post('/achievements', express.json(), (req, res) => {
+  const u = auth(req.body && req.body.init); if (!u) return res.status(401).json({});
+  res.json({ unlocked: achievements[String(u.id)] || [], tree: canTree(u.id) });
+});
 // Красивое приглашение: готовое сообщение с картинкой, текстом и кнопкой «Играть» (Bot API: savePreparedInlineMessage)
 app.post('/invite', express.json(), async (req, res) => {
   const u = auth(req.body && req.body.init), room = req.body && req.body.room;
@@ -99,7 +180,7 @@ const rooms = new Map();
 const send = (w, o) => w && w.readyState === 1 && w.send(JSON.stringify(o));
 function info(r) {
   if (r.p[0] && r.p[1] && !r.started && !r.tossDone && !r.toss) r.toss = { caller: r.lastWin == null ? 1 : 1 - r.lastWin };
-  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss, owner: !!ADMIN && x.user.id === ADMIN }));
+  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss, tree: canTree(x.user.id) }));
 }
 
 function record(r, win) {
@@ -126,7 +207,7 @@ wss.on('connection', ws => {
       const sorted = Object.entries(stats).map(([id, x]) => row(id, x)).sort(by).map((x, i) => ({ ...x, rank: i + 1 }));
       const all = sorted.slice(0, 30), meRow = sorted.find(x => x.me);
       if (meRow && meRow.rank > 30) all.push(meRow);
-      return send(ws, { t: 'stats', friends, all, me: meRow || { name: u.name, w: 0, l: 0, pts: 0, rank: null }, admin: !!ADMIN && u.id === ADMIN });
+      return send(ws, { t: 'stats', friends, all, me: meRow || { name: u.name, w: 0, l: 0, pts: 0, rank: null }, admin: !!ADMIN && u.id === ADMIN, tree: canTree(u.id) });
     }
     if (m.t === 'join') {
       const user = auth(m.init); if (!user) return send(ws, { t: 'err' });
@@ -143,6 +224,8 @@ wss.on('connection', ws => {
     const other = room.p[1 - me];
     if (m.t === 'shot') { room.started = true; send(other && other.ws, m); }
     else if (m.t === 'end') {
+      if (!m.snap || typeof m.snap !== 'object') return;
+      checkAchievements(room, me, room.snap, m.snap);
       room.snap = m.snap; send(other && other.ws, m);
       if (m.snap.win != null && !room.done) { room.done = true; room.lastWin = m.snap.win; record(room, m.snap.win); }
     } else if (m.t === 'aim') {
@@ -151,9 +234,9 @@ wss.on('connection', ws => {
       const sp = Array.isArray(m.sp) && m.sp.length === 2 && m.sp.every(Number.isFinite) ? m.sp.map(v => Math.max(-1, Math.min(1, v))) : null;
       send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c, sp });
     } else if (m.t === 'cue') {
-      // кий «Ёлка» доступен только владельцу (ADMIN_ID); остальным сервер её не пропустит
+      // кий «Ёлка» только тем, кто получил достижение (и владельцу); остальным сервер её не пропустит
       if (m.v !== 'classic' && m.v !== 'tree') return;
-      if (m.v === 'tree' && !(ADMIN && room.p[me].user.id === ADMIN)) return;
+      if (m.v === 'tree' && !canTree(room.p[me].user.id)) return;
       send(other && other.ws, { t: 'ocue', v: m.v });
     } else if (m.t === 'skin') {
       if (m.ball !== 'classic' && m.ball !== 'snow') return;
@@ -215,15 +298,24 @@ const say = (chat, text) => tgApi('sendMessage', { chat_id: chat, text });
 async function adminCmd(cmd, msg) {
   const chat = msg.chat.id, isAdmin = ADMIN && String(msg.from.id) === ADMIN;
   if (cmd === 'myid') { say(chat, 'Ваш Telegram ID: ' + msg.from.id); return true; }
-  if (!['backup', 'snapshots', 'restore_prev'].includes(cmd) && !/^restore_\d{8}$/.test(cmd)) return false;
+  if (!['backup', 'snapshots', 'restore_prev', 'ach_rebuild'].includes(cmd) && !/^restore_\d{8}$/.test(cmd) && !/^restore_ach_\d{8}$/.test(cmd)) return false;
   if (!isAdmin) { say(chat, 'Команда только для администратора. Укажите свой ID в переменной ADMIN_ID (узнать ID: /myid).'); return true; }
   if (cmd === 'backup') { if (!(await sendBackup('вручную'))) say(chat, 'Не удалось отправить копию.'); return true; }
   if (!RURL) { say(chat, 'Снимки доступны только при подключённом Redis. Восстановить можно файлом: отправьте его боту.'); return true; }
   try {
-    if (cmd === 'snapshots') {
-      const r = await rcall('', ['KEYS', 'stats:*']);
-      const l = (r.result || []).map(k => k === 'stats:prev' ? '/restore_prev — предыдущая версия' : /^stats:\d{8}$/.test(k) ? `/restore_${k.slice(6)} — снимок за ${k.slice(6)}` : null).filter(Boolean).sort();
-      say(chat, l.length ? 'Доступные копии:\n' + l.join('\n') : 'Копий пока нет.');
+    if (cmd === 'ach_rebuild') {
+      const r = await rcall('', ['LRANGE', 'ach:log', 0, -1]); let n = 0;
+      for (const line of r.result || []) { try { const e = JSON.parse(line); if (achMerge(String(e.uid), [e.id])) { achPending.add(String(e.uid)); n++; } } catch {} }
+      saveAchFile(); flushAch(); say(chat, `Журнал достижений: записей ${(r.result || []).length}, восстановлено недостающих: ${n}.`);
+    } else if (/^restore_ach_\d{8}$/.test(cmd)) {
+      const r = await rcall('/get/ach:snap:' + cmd.slice(12)); let n = 0;
+      if (!r.result) say(chat, 'Снимок не найден.');
+      else { const o = JSON.parse(r.result); for (const uid in o) if (achMerge(String(uid), o[uid])) { achPending.add(String(uid)); n++; } saveAchFile(); flushAch(); say(chat, `Достижения из снимка объединены (ничего не удалено), добавлено игрокам: ${n}.`); }
+    } else if (cmd === 'snapshots') {
+      const r = await rcall('', ['KEYS', 'stats:*']), a2 = await rcall('', ['KEYS', 'ach:snap:*']);
+      const l = (r.result || []).map(k => k === 'stats:prev' ? '/restore_prev — предыдущая версия' : /^stats:\d{8}$/.test(k) ? `/restore_${k.slice(6)} — снимок за ${k.slice(6)}` : null).filter(Boolean)
+        .concat((a2.result || []).map(k => `/restore_ach_${k.slice(9)} — достижения, снимок за ${k.slice(9)}`)).sort();
+      say(chat, l.length ? 'Доступные копии:\n' + l.join('\n') + '\n/ach_rebuild — достижения из журнала' : 'Копий пока нет.');
     } else {
       const r = await rcall('/get/' + (cmd === 'restore_prev' ? 'stats:prev' : 'stats:' + cmd.slice(8)));
       const n = r.result ? restore(JSON.parse(r.result)) : 0;
@@ -237,8 +329,8 @@ async function onDocument(msg) {
   try {
     const f = await tgApi('getFile', { file_id: msg.document.file_id });
     const text = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`).then(r => r.text());
-    const n = restore(JSON.parse(text));
-    say(msg.chat.id, n ? `Рейтинг восстановлен из файла, игроков: ${n}` : 'Файл не похож на копию рейтинга.');
+    const r = restoreAny(JSON.parse(text));
+    say(msg.chat.id, r.stats || r.ach ? `Восстановлено из файла: рейтинг ${r.stats} игроков, достижения ${r.ach} игроков (достижения только добавлены, ничего не удалено).` : 'Файл не похож на копию.');
   } catch (e) { say(msg.chat.id, 'Не удалось прочитать файл.'); }
 }
 
