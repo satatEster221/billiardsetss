@@ -110,9 +110,9 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 #bot.off .hd{visibility:hidden}
 #emp{bottom:calc(100% + 8px)}
 /* единое меню на фоне кофейни */
-#menu,#wait,#stats,#set,#rules{--ink:#F6EBDD;--mute:#CDB59C;--bg:#2B1A11;--line:rgba(246,235,221,.26);background:transparent;color:var(--ink)}
+#menu,#wait,#stats,#set,#rules,#ach{--ink:#F6EBDD;--mute:#CDB59C;--bg:#2B1A11;--line:rgba(246,235,221,.26);background:transparent;color:var(--ink)}
 #scene{position:fixed;inset:0;z-index:4;display:none;background:#1f120b}
-#wait .card,#stats .card,#set .card,#rules .card{background:rgba(32,19,12,.78);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px rgba(246,235,221,.12)}
+#wait .card,#stats .card,#set .card,#rules .card,#ach .card{background:rgba(32,19,12,.78);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px rgba(246,235,221,.12)}
 #menu{padding:max(14px,env(safe-area-inset-top)) 18px calc(env(safe-area-inset-bottom) + 16px);align-items:stretch}
 #menu .card.menu{max-width:420px;height:100%;margin:0 auto;gap:10px}
 .mtop{display:flex;flex-direction:column;gap:8px}
@@ -131,6 +131,26 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 .tiles{grid-template-columns:repeat(3,minmax(0,100px));justify-content:space-between}
 .tile{aspect-ratio:1/1;border-radius:20px;justify-content:center;padding:6px}
 .tile svg.tree{width:46px;height:52px;stroke:none}
+/* достижения */
+#menu .card.menu{position:relative}
+.achievement-shortcut{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:2;width:58px;height:58px;padding:4px;border:1px solid rgba(211,151,73,.65);border-radius:15px;background:rgba(35,20,11,.88);box-shadow:0 5px 16px rgba(0,0,0,.4);cursor:pointer}
+.achievement-shortcut img{width:100%;height:100%;object-fit:cover;border-radius:10px}
+#ach .card{max-width:420px;background:rgba(32,19,12,.84);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px rgba(246,235,221,.14);color:#F6EBDD}
+.achievement-list{display:flex;flex-direction:column;gap:12px}
+.achievement-item{display:flex;align-items:center;gap:14px;padding:12px;border-radius:16px;background:rgba(15,9,5,.42);box-shadow:inset 0 0 0 1px rgba(246,235,221,.12)}
+.achievement-item img{width:82px;height:82px;flex:none;border-radius:12px;object-fit:cover;border:1px solid rgba(211,151,73,.42)}
+.achievement-item.locked img{filter:grayscale(.85) brightness(.36) saturate(.35)}
+.achievement-item b{display:block;font-size:16px;color:#F6EBDD}
+.achievement-item p{font-size:13px;color:#CDB59C;margin-top:4px}
+.achievement-state{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#D8A85C;margin-top:7px}
+#achievement-toast{position:fixed;z-index:20;top:calc(env(safe-area-inset-top) + 18px);left:50%;width:min(360px,calc(100vw - 28px));transform:translate(-50%,-150%);opacity:0;pointer-events:none;display:flex;align-items:center;gap:12px;padding:11px 15px;border-radius:14px;background:linear-gradient(135deg,#352114,#1d120c);border:1px solid #bd8742;box-shadow:0 10px 32px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,218,153,.12);color:#fff2d8}
+#achievement-toast.show{animation:achievement-in 4.1s cubic-bezier(.2,.8,.2,1) forwards}
+#achievement-toast img{width:54px;height:54px;border-radius:9px;border:1px solid #c18b48;flex:none}
+#achievement-toast small{display:block;color:#e4b96e;font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+#achievement-toast b{display:block;font-size:15px;margin-top:2px}
+#achievement-toast span{display:block;font-size:12px;color:#e2c9a7;margin-top:2px}
+@keyframes achievement-in{0%{opacity:0;transform:translate(-50%,-150%) scale(.92)}10%,82%{opacity:1;transform:translate(-50%,0) scale(1)}90%{opacity:1;transform:translate(-50%,0) scale(1.02)}100%{opacity:0;transform:translate(-50%,-18px) scale(.98)}}
+@media(max-width:370px){.achievement-shortcut{right:4px;width:50px;height:50px}#menu .card.menu{padding-right:54px}}
 /* экран скинов */
 .skins{gap:14px}
 .cats,.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -170,6 +190,8 @@ body[data-spin="side"] #hit{grid-column:2/-1}
 .chip{border:0;border-radius:12px;padding:8px 10px;background:transparent;color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;box-shadow:inset 0 0 0 1.5px var(--line);cursor:pointer}
 button.sg{border:0;background:rgba(246,235,221,.05);border-radius:14px;padding:8px 10px;color:inherit;font:inherit;cursor:pointer;text-align:left;width:100%}
 button.sg.on{box-shadow:inset 0 0 0 2px var(--ink)}
+#achievement-toast span.rw{color:#8fe3a0;font-weight:800}
+.achievement-reward{color:#8fe3a0!important;font-weight:700}
 </style>
 </head>
 <body>
@@ -196,6 +218,7 @@ button.sg.on{box-shadow:inset 0 0 0 2px var(--ink)}
 
 <canvas id="scene"></canvas>
 <div class="ov show" id="menu"><div class="card menu">
+  <button class="achievement-shortcut" id="achievement-open" aria-label="Достижения" title="Достижения"><img src="/achievement-double.webp" alt="Достижения"></button>
   <div class="mtop">
     <div class="brand">Бильярд</div>
     <div class="pcard">
@@ -261,6 +284,14 @@ button.sg.on{box-shadow:inset 0 0 0 2px var(--ink)}
   </div>
   <button class="btn ghost" id="sback2">Назад</button>
 </div></div>
+
+<div class="ov" id="ach"><div class="card">
+  <h1>Достижения</h1>
+  <p class="note" id="achievement-count">Получено: 0 из 1</p>
+  <div class="achievement-list" id="achievement-list"></div>
+  <button class="btn ghost" id="achievement-back">Назад</button>
+</div></div>
+<div id="achievement-toast" role="status" aria-live="polite"><img src="/achievement-double.webp" alt=""><div><small>Достижение получено!</small><b>Двойной удар</b><span>Забейте 2 своих шара одним ударом</span><span class="rw">Награда: кий «Ёлка»</span></div></div>
 
 <div class="ov" id="coin"><div class="card" style="text-align:center">
   <h1>Жеребьёвка</h1>
@@ -421,8 +452,56 @@ function evaluate() {
   }
   if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, wx: 0, wy: 0, z: 0, on: true };
 }
+const ACHIEVEMENTS = [{ id: 'double_hit', title: 'Двойной удар', desc: 'Забейте 2 или более своих шаров одним ударом без фола в матче с другим игроком.', reward: 'кий «Ёлка»' }];
+let unlockedAchievements = new Set();
+const achievementInit = () => ({ init: tg && tg.initData ? tg.initData : '' });
+function renderAchievements() {
+  const got = unlockedAchievements.has('double_hit');
+  $('#achievement-count').textContent = `Получено: ${got ? 1 : 0} из 1`;
+  $('#achievement-list').innerHTML = ACHIEVEMENTS.map(a => `<div class="achievement-item${got ? '' : ' locked'}"><img src="/achievement-double.webp" alt=""><div><b>${a.title}</b><p>${a.desc}</p><p class="achievement-reward">Награда: ${a.reward}${got ? ' (открыта в «Скины», категория «Кий»)' : ''}</p><div class="achievement-state">${got ? 'Получено' : 'Ещё не получено'}</div></div></div>`).join('');
+}
+function showAchievementToast() {
+  const el = $('#achievement-toast'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  try { playAchievement(); } catch (e) {}
+  setTimeout(() => el.classList.remove('show'), 4200);
+}
+function playAchievement() {
+  if (planning || !snd.on || snd.vol <= 0) return;
+  try { ac(); } catch (e) { return; }
+  const t = AC.currentTime, k = snd.vol;
+  // Оригинальный короткий восходящий фанфарный сигнал: три мягких стеклянных ноты.
+  [[659.25,0,.20],[830.61,.13,.23],[987.77,.27,.34],[1318.51,.43,.48]].forEach(([f,dt,d],i) => {
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = i === 3 ? 'sine' : 'triangle';
+    o.frequency.setValueAtTime(f,t+dt); o.frequency.exponentialRampToValueAtTime(f*1.012,t+dt+d);
+    g.gain.setValueAtTime(.0001,t+dt); g.gain.exponentialRampToValueAtTime((i===3?.18:.12)*k,t+dt+.025); g.gain.exponentialRampToValueAtTime(.0001,t+dt+d);
+    o.connect(g); g.connect(AC.destination); o.start(t+dt); o.stop(t+dt+d+.03);
+  });
+}
+async function loadAchievements() {
+  try {
+    if (tg && tg.initData) {
+      const r = await fetch('/achievements', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...achievementInit(), action:'get' }) });
+      if (r.ok) {
+        const j = await r.json();
+        if (Array.isArray(j.unlocked)) { unlockedAchievements = new Set(j.unlocked); try { localStorage.setItem('achievements', JSON.stringify(j.unlocked)); } catch (e) {} }
+        if (typeof j.tree === 'boolean') hasTree = j.tree;
+      }
+    } else {
+      const a = JSON.parse(localStorage.getItem('achievements') || '[]'); if (Array.isArray(a)) unlockedAchievements = new Set(a);
+    }
+  } catch (e) { try { unlockedAchievements = new Set(JSON.parse(localStorage.getItem('achievements') || '[]')); } catch {} }
+  renderAchievements(); renderSkins();
+}
+// достижение выдаёт сервер по ходу матча; здесь только показываем получение и награду
+function onAchievement(m) {
+  if (Array.isArray(m.unlocked)) unlockedAchievements = new Set(m.unlocked); else if (m.id) unlockedAchievements.add(m.id);
+  if (typeof m.tree === 'boolean') hasTree = hasTree || m.tree;
+  try { localStorage.setItem('achievements', JSON.stringify([...unlockedAchievements])); } catch (e) {}
+  renderAchievements(); renderSkins(); showAchievementToast();
+}
 function finish() {
-  if (S.turn === me || botMode) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); if (botMode) botTurn(); }
+  if (S.turn === me || botMode) {
+    evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); if (botMode) botTurn(); }
   else { sim = null; pending = true; }
 }
 
@@ -582,12 +661,13 @@ function on(m) {
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
-    isOwner = !!m.owner; out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin }); out({ t: 'cue', v: isOwner ? cueMine : 'classic' });
+    hasTree = !!m.tree; out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin }); out({ t: 'cue', v: hasTree ? cueMine : 'classic' });
     ui();
   } else if (m.t === 'aim') onAim(m);
   else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
   else if (m.t === 'oskin') oppBall = m.ball === 'snow' ? 'snow' : 'classic';
   else if (m.t === 'ocue') oppCue = m.v === 'tree' ? 'tree' : 'classic';
+  else if (m.t === 'ach') onAchievement(m);
   else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
@@ -649,13 +729,15 @@ $('#resume').onclick = () => show('#menu', false);
 function openSub(id, from) { rulesBack = from; show(from, false); show(id); }
 $('#r1').onclick = () => { openSub('#rules', '#menu'); demoSelect(demo.i); };
 $('#s1').onclick = () => { renderSkins(); openSub('#set', '#menu'); };
+$('#achievement-open').onclick = () => { rulesBack = '#menu'; renderAchievements(); openSub('#ach', '#menu'); };
+$('#achievement-back').onclick = () => { show('#ach', false); show(rulesBack); };
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
 $('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
   botMode = false; clearTimeout(botTimer);
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  coin = null; oppTable = 'classic'; oppBall = 'classic'; oppCue = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
+  coin = null; oppTable = 'classic'; oppBall = 'classic'; oppCue = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#ach', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu'); loadCard();
 }
 $('#leave').onclick = () => {
@@ -870,7 +952,7 @@ function drawSparks() {
   cx.globalAlpha = 1;
 }
 /* ---------- скины: шар, стол, кий ---------- */
-let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball', isOwner = false, cueMine = 'classic', oppCue = 'classic', gdt = .016;
+let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball', hasTree = false, cueMine = 'classic', oppCue = 'classic', gdt = .016;
 try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; if (localStorage.getItem('cue') === 'tree') cueMine = 'tree'; } catch (e) {}
 /*SKIN_ART_START*/
 function starG(g, x, y, r) {
@@ -1020,7 +1102,7 @@ function drawOrn() {
   }
   cx.globalAlpha = 1;
 }
-const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : (isOwner ? cueMine : 'classic');
+const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : (hasTree ? cueMine : 'classic');
 // превью кия в карточке
 function paintCue(g, w, h, skin) {
   g.save(); g.translate(5, h / 2);
@@ -1035,18 +1117,19 @@ function paintCue(g, w, h, skin) {
 const SKINS = {
   ball: [['classic', 'Классический'], ['snow', 'Снежок'], null, null, null],
   table: [['classic', 'Классический'], ['winter', 'Зимний'], null, null, null],
-  cue: [['classic', 'Классический'], ['tree', 'Ёлка (демо)'], null, null, null]
+  cue: [['classic', 'Классический'], ['tree', 'Ёлка'], null, null, null]
 };
 const catsList = () => [
   ['ball', 'Шар', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/></svg>', false],
   ['table', 'Стол', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="6" cy="9" r="1"/><circle cx="18" cy="9" r="1"/><circle cx="6" cy="15" r="1"/><circle cx="18" cy="15" r="1"/></svg>', false],
-  ['cue', 'Кий', '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M17 7l2-2"/></svg>', !isOwner]
+  ['cue', 'Кий', '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M17 7l2-2"/></svg>', false]
 ];
 const LOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const TREE_HINT = 'Ёлка откроется за достижение «Двойной удар»: забейте 2 своих шара одним ударом в матче с другим игроком.';
 const SKIN_NOTES = {
   ball: 'Скин белого шара. Когда бьёте вы, оба игрока видят шар в вашем скине.',
   table: 'Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.',
-  cue: 'Демонстрационный кий только для вашего аккаунта. Его видят все игроки: он качается, когда вы целитесь, а при ударе с него сыплются игрушки.'
+  cue: 'Кий «Ёлка» это награда за достижение «Двойной удар». Его видят все игроки: он качается, когда вы целитесь, а при ударе с него сыплются игрушки.'
 };
 function renderSkins() {
   $('#cats').innerHTML = catsList().map(([id, name, svg, off]) => `<button class="cat${id === skinCat ? ' on' : ''}${off ? ' off' : ''}" data-c="${id}">${svg}<span>${name}</span>${off ? '<small>скоро</small>' : ''}</button>`).join('');
@@ -1057,18 +1140,19 @@ function renderSkins() {
     pv.className = 'pv';
     if (!sk) { b.className = 'sk lock'; pv.innerHTML = LOCK; nm.textContent = 'Скоро'; b.append(pv, nm); grid.append(b); return; }
     const cur = skinCat === 'ball' ? ballSkin : skinCat === 'cue' ? cueMine : table, cv2 = document.createElement('canvas'), g = cv2.getContext('2d');
-    b.className = 'sk' + (sk[0] === cur ? ' on' : '');
+    const lockedTree = skinCat === 'cue' && sk[0] === 'tree' && !hasTree;      // ёлка закрыта, пока нет достижения
+    b.className = 'sk' + (sk[0] === cur && !lockedTree ? ' on' : '') + (lockedTree ? ' lock' : '');
     if (skinCat === 'ball') { cv2.width = cv2.height = 96; cv2.style.width = cv2.style.height = '48px'; paintBall(g, 48, 48, 40, sk[0]); }
     else if (skinCat === 'cue') { cv2.width = 168; cv2.height = 84; cv2.style.width = '84px'; cv2.style.height = '42px'; paintCue(g, 168, 84, sk[0]); }
     else { cv2.width = 168; cv2.height = 84; cv2.style.width = '84px'; cv2.style.height = '42px'; g.scale(168 / W, 168 / W); drawTable(g, sk[0]); }
-    nm.textContent = sk[1]; pv.append(cv2); b.append(pv, nm);
-    b.onclick = () => skinCat === 'ball' ? setBall(sk[0]) : skinCat === 'cue' ? setCue(sk[0]) : setTable(sk[0]);
+    nm.textContent = lockedTree ? 'Ёлка · закрыто' : sk[1]; pv.append(cv2); b.append(pv, nm);
+    b.onclick = lockedTree ? () => { $('#sknote').textContent = TREE_HINT; } : () => skinCat === 'ball' ? setBall(sk[0]) : skinCat === 'cue' ? setCue(sk[0]) : setTable(sk[0]);
     grid.append(b);
   });
   $('#sknote').textContent = SKIN_NOTES[skinCat] || '';
 }
 function setTable(v) { table = v; try { localStorage.setItem('table', v); } catch (e) {} out({ t: 'table', v }); renderSkins(); }
-function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: isOwner ? v : 'classic' }); renderSkins(); }
+function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: hasTree ? v : 'classic' }); renderSkins(); }
 function setBall(v) { ballSkin = v; try { localStorage.setItem('ball', v); } catch (e) {} out({ t: 'skin', ball: v }); renderSkins(); }
 renderSkins();
 
@@ -1193,7 +1277,7 @@ function loadCard() {
     const w = new WebSocket(url());
     w.onopen = () => w.send(JSON.stringify({ t: 'stats', init: tg.initData }));
     w.onmessage = e => {
-      const d = JSON.parse(e.data), m = d.me; isOwner = !!d.admin;
+      const d = JSON.parse(e.data), m = d.me; hasTree = !!d.tree;
       if (m) { $('#pp').textContent = m.pts; $('#ps').textContent = 'Победы ' + m.w + ' · Поражения ' + m.l + (m.rank ? ' · Место ' + m.rank : ''); }
       w.close();
     };
@@ -1478,7 +1562,7 @@ function cafeFrame(t) {
 function updateCafe() {
   if (!cafeReady) return;
   const menuOn = $('#menu').classList.contains('show');
-  const on = menuOn || ['#wait', '#stats', '#set', '#rules'].some(i => $(i).classList.contains('show'));
+  const on = menuOn || ['#wait', '#stats', '#set', '#rules', '#ach'].some(i => $(i).classList.contains('show'));
   dimT = menuOn ? 0 : .5;
   if (on && !cafeOn) { cafeOn = true; scn.style.display = 'block'; sceneLayout(); cafeLast = performance.now(); if (!cafeRaf) cafeRaf = requestAnimationFrame(cafeFrame); }
   else if (!on && cafeOn) { cafeOn = false; scn.style.display = 'none'; }
@@ -1496,6 +1580,7 @@ function renderMenu() {
 new ResizeObserver(() => { if (cafeOn) sceneLayout(); }).observe($('#cupzone'));
 addEventListener('resize', () => { if (cafeOn) sceneLayout(); });
 cafeReady = true; updateCafe();
+loadAchievements();
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
