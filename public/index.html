@@ -192,6 +192,12 @@ button.sg{border:0;background:rgba(246,235,221,.05);border-radius:14px;padding:8
 button.sg.on{box-shadow:inset 0 0 0 2px var(--ink)}
 #achievement-toast span.rw{color:#8fe3a0;font-weight:800}
 .achievement-reward{color:#8fe3a0!important;font-weight:700}
+body.candy #pw::-webkit-slider-runnable-track{height:14px;border-radius:8px;background:linear-gradient(90deg,transparent var(--p,55%),var(--line) var(--p,55%)),repeating-linear-gradient(45deg,#d92027 0 7px,#fff6f0 7px 14px)}
+body.candy #pw::-webkit-slider-thumb{margin-top:-8px;box-shadow:0 0 0 3px #d92027,0 0 0 5px #fff6f0}
+body.candy #pw::-moz-range-progress{height:14px;background:repeating-linear-gradient(45deg,#d92027 0 7px,#fff6f0 7px 14px)}
+body.candy .pwr{box-shadow:inset 0 0 0 1.5px #d92027}
+body.candy .pwr .pv{color:#e8333a}
+body.candy #hit{background:repeating-linear-gradient(45deg,#d92027 0 12px,#b9141b 12px 24px);color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7);box-shadow:0 0 0 2px #fff6f0}
 </style>
 </head>
 <body>
@@ -354,7 +360,8 @@ const out = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win == null && placed && !coin;
 
 function launch(m) {
-  play('cue', m.p / 100);
+  const candy = cueSkinOf(S.turn === me ? 'me' : 'opp') === 'candy';
+  if (candy) { playClink(m.p / 100); candyBurst(m); } else play('cue', m.p / 100);
   oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, o: (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7, t: performance.now(), who: S.turn === me ? 'me' : 'opp' };
   if (cueSkinOf(strike.who) === 'tree') treeStrike(m, strike.who);
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
@@ -485,6 +492,7 @@ async function loadAchievements() {
         const j = await r.json();
         if (Array.isArray(j.unlocked)) { unlockedAchievements = new Set(j.unlocked); try { localStorage.setItem('achievements', JSON.stringify(j.unlocked)); } catch (e) {} }
         if (typeof j.tree === 'boolean') hasTree = j.tree;
+        isAdmin = !!j.owner; candyUI();
       }
     } else {
       const a = JSON.parse(localStorage.getItem('achievements') || '[]'); if (Array.isArray(a)) unlockedAchievements = new Set(a);
@@ -661,12 +669,12 @@ function on(m) {
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
-    hasTree = !!m.tree; out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin }); out({ t: 'cue', v: hasTree ? cueMine : 'classic' });
+    hasTree = !!m.tree; isAdmin = !!m.owner; out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin }); out({ t: 'cue', v: cueSkinOf('me') }); candyUI();
     ui();
   } else if (m.t === 'aim') onAim(m);
   else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
   else if (m.t === 'oskin') oppBall = m.ball === 'snow' ? 'snow' : 'classic';
-  else if (m.t === 'ocue') oppCue = m.v === 'tree' ? 'tree' : 'classic';
+  else if (m.t === 'ocue') oppCue = ['tree', 'candy'].includes(m.v) ? m.v : 'classic';
   else if (m.t === 'ach') onAchievement(m);
   else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
@@ -841,6 +849,7 @@ setTimeout(() => EM.forEach(e => { if (typeof e !== 'string') new Image().src = 
 /* ---------- кий: свой, соперника и удар ---------- */
 let oppAim = null, oa = 0, op = 60, strike = null, lastAim = 0;
 function drawCue(c, a, pull, al, off, who) {
+  if (cueSkinOf(who) === 'candy') return drawCandyCue(c, a, pull, al, off);
   if (cueSkinOf(who) === 'tree') return drawTreeCue(cx, c, a, pull, al, off, who === 'opp' ? swayOp : swayMe);
   const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, L = 200;
   const o = off || 0, tx = c.x - dx * d0 + nx * o, ty = c.y - dy * d0 + ny * o, bx = c.x - dx * (d0 + L) + nx * o, by = c.y - dy * (d0 + L) + ny * o;
@@ -952,8 +961,8 @@ function drawSparks() {
   cx.globalAlpha = 1;
 }
 /* ---------- скины: шар, стол, кий ---------- */
-let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball', hasTree = false, cueMine = 'classic', oppCue = 'classic', gdt = .016;
-try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; if (localStorage.getItem('cue') === 'tree') cueMine = 'tree'; } catch (e) {}
+let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball', hasTree = false, isAdmin = false, cueMine = 'classic', oppCue = 'classic', gdt = .016;
+try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; if (['tree', 'candy'].includes(localStorage.getItem('cue'))) cueMine = localStorage.getItem('cue'); } catch (e) {}
 /*SKIN_ART_START*/
 function starG(g, x, y, r) {
   g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * .22, y - r * .22); g.lineTo(x + r, y); g.lineTo(x + r * .22, y + r * .22);
@@ -1102,9 +1111,63 @@ function drawOrn() {
   }
   cx.globalAlpha = 1;
 }
-const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : (hasTree ? cueMine : 'classic');
+const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : ((cueMine === 'tree' && hasTree) || (cueMine === 'candy' && isAdmin) ? cueMine : 'classic');
+/* ---------- кий-леденец (демо, только владелец) ---------- */
+const CANDY_SND = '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Yd8qN2Fbhj8KVxx7EVgSeYF3o//sFyq4aKmEDBgJ5zKOQoqhhQKBkKck+a5df9v/T199P/vzM2n0mj1amhe6kSzHPkK55eZnnm1LI0cpslfhkSRNjjyaHBRnUWg/1Y1u+1NTV3bW1unStdOnSu6uVhptbtMK1WJhrQhCkKNI/QJYIYBLCQh+mk7VgmppKgKETgrkH1H/+2DEu4ILQIkWp5hpwYg14iCRi4gSh6OGxo5h475Y0qdWdbIVydaaLco9ko85vQRFT5Gf9A2bzqH9S0UzL5s1fL3nTyaXt+eOzp5v/oGLfTJGSSCBj//05gxcLhcDaiKGiBMB2i+Rc3MCAAk4LoDcYW0DHjdLOnKYkUkA5aAwkUxa5LN09vVSwkEB6QTAZHwGhGbxODpww5W3qZSsZ5dW/SVvLXuv1/1ZH0cre5nKWZ/9ukv/qyPRysb///1ZDKVjNv/R/qVBQMShv/////xb1rhiisSiXKhhMSiRKqypVS+qfzOaO1MUIVoM4LoOEvMh+rLEro0F7FhQa4hWikgXI4FxNCv/+2DE1YAIQGsXoITJwcS2XsAhv9iiorA2LUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+2DE84PREcLwAssfCcy5nMAhPvlVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=';
+let clinkBuf = null;
+function loadClink() {
+  if (clinkBuf || !AC) return;
+  const u = Uint8Array.from(atob(CANDY_SND), ch => ch.charCodeAt(0));
+  clinkBuf = AC.decodeAudioData(u.buffer, b => { clinkBuf = b; }, () => { clinkBuf = null; }) || true;
+}
+function playClink(v) {
+  if (!snd.on || snd.vol <= 0) return;
+  try { ac(); loadClink(); } catch (e) { return; }
+  if (!clinkBuf || !clinkBuf.duration) return play('cue', v);
+  const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = clinkBuf; g.gain.value = snd.vol * Math.min(1, .45 + v * .6);
+  src.connect(g); g.connect(AC.destination); src.start();
+}
+// трость: прямой стержень от наконечника и загнутая ручка; полосы идут наискосок
+function paintCane(g, shift) {
+  const L = 188, HR = 11, ARC = Math.PI * HR, TOTAL = L + ARC + 12;
+  const at = d => {
+    let x, y, nx, ny;
+    if (d <= L) { x = d; y = 0; nx = 0; ny = 1; }
+    else if (d <= L + ARC) { const a = -Math.PI / 2 + (d - L) / HR; x = L + Math.cos(a) * HR; y = HR + Math.sin(a) * HR; nx = -Math.cos(a); ny = -Math.sin(a); }
+    else { x = L - (d - L - ARC); y = 2 * HR; nx = 0; ny = -1; }
+    const w = 1.9 + 2.3 * Math.min(1, d / 80); return { x, y, nx: nx * w, ny: ny * w };
+  };
+  const band = (a, b, skew, color) => {
+    const up = [], dn = [];
+    for (let i = 0; i <= 5; i++) { const t = a + (b - a) * i / 5, p = at(Math.max(0, Math.min(TOTAL, t))), q = at(Math.max(0, Math.min(TOTAL, t + skew))); up.push([p.x + p.nx, p.y + p.ny]); dn.push([q.x - q.nx, q.y - q.ny]); }
+    g.fillStyle = color; g.beginPath(); up.concat(dn.reverse()).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+  };
+  for (let d = 0; d < TOTAL; d += 6) band(d, Math.min(TOTAL, d + 6.4), 0, '#fff6f0');
+  for (let d = (shift % 15) - 15; d < TOTAL; d += 15) band(d, d + 7.5, 5, '#d92027');
+  g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.3; g.lineCap = 'round'; g.beginPath();
+  for (let d = 6; d <= TOTAL - 3; d += 4) { const p = at(d), x = p.x - p.nx * .42, y = p.y - p.ny * .42; d === 6 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+}
+function drawCandyCue(c, a, pull, al, off) {
+  const dx = Math.cos(a), dy = Math.sin(a), d0 = R + 5 + pull, o = off || 0, tx = c.x - dx * d0 - dy * o, ty = c.y - dy * d0 + dx * o;
+  cx.save(); cx.globalAlpha = al == null ? 1 : al;
+  cx.save(); cx.translate(tx + 2.5, ty + 3.5); cx.rotate(a + Math.PI); cx.strokeStyle = 'rgba(0,0,0,.2)'; cx.lineWidth = 7; cx.lineCap = 'round';
+  cx.beginPath(); cx.moveTo(4, 0); cx.lineTo(188, 0); cx.arc(188, 11, 11, -Math.PI / 2, Math.PI / 2); cx.lineTo(176, 22); cx.stroke(); cx.restore();
+  cx.translate(tx, ty); cx.rotate(a + Math.PI); paintCane(cx, pull * .9); cx.restore();
+}
+// крошки леденца при ударе
+function candyBurst(m) {
+  for (let i = 0; i < 22; i++) {
+    const an = m.a + Math.PI + (Math.random() - .5) * 2.6, v = 40 + Math.random() * 120;
+    orn.push({ s: true, x: m.cue[0] - Math.cos(m.a) * R, y: m.cue[1] - Math.sin(m.a) * R, vx: Math.cos(an) * v, vy: Math.sin(an) * v, z: 6, vz: 30 + Math.random() * 70, r: 1.3 + Math.random() * 1.8, c: ['#ff3b42', '#ffffff', '#ffc9cc'][i % 3], l: 0, max: .7 + Math.random() * .6, b: 3 });
+  }
+}
+// своя полосатая шкала силы и кнопка «Удар», пока выбран леденец
+function candyUI() { document.body.classList.toggle('candy', cueSkinOf('me') === 'candy'); }
+
 // превью кия в карточке
 function paintCue(g, w, h, skin) {
+  if (skin === 'candy') { g.save(); g.translate(5, h / 2 - (w - 10) / 200 * 11); g.scale((w - 10) / 200, (w - 10) / 200 * 1.5); paintCane(g, 0); g.restore(); return; }
   g.save(); g.translate(5, h / 2);
   if (skin === 'tree') { const k = (w - 10) / (TREE_L + 14); g.scale(k, k); treeBody(g, newTreeState(), 0, performance.now() + 9e5); }
   else {
@@ -1117,7 +1180,7 @@ function paintCue(g, w, h, skin) {
 const SKINS = {
   ball: [['classic', 'Классический'], ['snow', 'Снежок'], null, null, null],
   table: [['classic', 'Классический'], ['winter', 'Зимний'], null, null, null],
-  cue: [['classic', 'Классический'], ['tree', 'Ёлка'], null, null, null]
+  cue: [['classic', 'Классический'], ['tree', 'Ёлка'], ['candy', 'Леденец (демо)'], null, null]
 };
 const catsList = () => [
   ['ball', 'Шар', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/></svg>', false],
@@ -1135,7 +1198,7 @@ function renderSkins() {
   $('#cats').innerHTML = catsList().map(([id, name, svg, off]) => `<button class="cat${id === skinCat ? ' on' : ''}${off ? ' off' : ''}" data-c="${id}">${svg}<span>${name}</span>${off ? '<small>скоро</small>' : ''}</button>`).join('');
   document.querySelectorAll('#cats .cat:not(.off)').forEach(b => b.onclick = () => { skinCat = b.dataset.c; renderSkins(); });
   const grid = $('#sgrid'); grid.innerHTML = '';
-  (SKINS[skinCat] || []).forEach(sk => {
+  (SKINS[skinCat] || []).map(k => k && k[0] === 'candy' && !isAdmin ? null : k).forEach(sk => {
     const b = document.createElement('button'), pv = document.createElement('div'), nm = document.createElement('span');
     pv.className = 'pv';
     if (!sk) { b.className = 'sk lock'; pv.innerHTML = LOCK; nm.textContent = 'Скоро'; b.append(pv, nm); grid.append(b); return; }
@@ -1152,7 +1215,7 @@ function renderSkins() {
   $('#sknote').textContent = SKIN_NOTES[skinCat] || '';
 }
 function setTable(v) { table = v; try { localStorage.setItem('table', v); } catch (e) {} out({ t: 'table', v }); renderSkins(); }
-function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: hasTree ? v : 'classic' }); renderSkins(); }
+function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: cueSkinOf('me') }); renderSkins(); candyUI(); }
 function setBall(v) { ballSkin = v; try { localStorage.setItem('ball', v); } catch (e) {} out({ t: 'skin', ball: v }); renderSkins(); }
 renderSkins();
 
@@ -1277,7 +1340,7 @@ function loadCard() {
     const w = new WebSocket(url());
     w.onopen = () => w.send(JSON.stringify({ t: 'stats', init: tg.initData }));
     w.onmessage = e => {
-      const d = JSON.parse(e.data), m = d.me; hasTree = !!d.tree;
+      const d = JSON.parse(e.data), m = d.me; hasTree = !!d.tree; isAdmin = !!d.admin; candyUI();
       if (m) { $('#pp').textContent = m.pts; $('#ps').textContent = 'Победы ' + m.w + ' · Поражения ' + m.l + (m.rank ? ' · Место ' + m.rank : ''); }
       w.close();
     };
