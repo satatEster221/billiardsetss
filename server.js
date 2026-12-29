@@ -137,7 +137,7 @@ app.get('/config', (q, r) => r.json({ bot: process.env.BOT_USERNAME || '', app: 
 // достижения выдаёт только сервер по ходу матча; клиент может лишь запросить свой список
 app.post('/achievements', express.json(), (req, res) => {
   const u = auth(req.body && req.body.init); if (!u) return res.status(401).json({});
-  res.json({ unlocked: achievements[String(u.id)] || [], tree: canTree(u.id) });
+  res.json({ unlocked: achievements[String(u.id)] || [], tree: canTree(u.id), owner: !!ADMIN && String(u.id) === ADMIN });
 });
 // Красивое приглашение: готовое сообщение с картинкой, текстом и кнопкой «Играть» (Bot API: savePreparedInlineMessage)
 app.post('/invite', express.json(), async (req, res) => {
@@ -180,7 +180,7 @@ const rooms = new Map();
 const send = (w, o) => w && w.readyState === 1 && w.send(JSON.stringify(o));
 function info(r) {
   if (r.p[0] && r.p[1] && !r.started && !r.tossDone && !r.toss) r.toss = { caller: r.lastWin == null ? 1 : 1 - r.lastWin };
-  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss, tree: canTree(x.user.id) }));
+  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss, tree: canTree(x.user.id), owner: !!ADMIN && x.user.id === ADMIN }));
 }
 
 function record(r, win) {
@@ -235,7 +235,8 @@ wss.on('connection', ws => {
       send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c, sp });
     } else if (m.t === 'cue') {
       // кий «Ёлка» только тем, кто получил достижение (и владельцу); остальным сервер её не пропустит
-      if (m.v !== 'classic' && m.v !== 'tree') return;
+      if (!['classic', 'tree', 'candy'].includes(m.v)) return;
+      if (m.v === 'candy' && !(ADMIN && room.p[me].user.id === ADMIN)) return;   // демо только у владельца
       if (m.v === 'tree' && !canTree(room.p[me].user.id)) return;
       send(other && other.ws, { t: 'ocue', v: m.v });
     } else if (m.t === 'skin') {
