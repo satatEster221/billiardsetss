@@ -280,6 +280,7 @@ body.candy #hit{background:repeating-linear-gradient(45deg,#d92027 0 12px,#b9141
 <div class="ov" id="set"><div class="card skins">
   <h1>Скины</h1>
   <div class="cats" id="cats"></div>
+  <canvas id="pv3" style="display:none;width:100%;aspect-ratio:2/1"></canvas>
   <div class="sgrid" id="sgrid"></div>
   <p class="note" id="sknote"></p>
   <div class="sound"><b>Графика</b>
@@ -592,7 +593,7 @@ function draw() {
   if (!S) return;
   const d3 = use3d();
   $('#cv3').style.display = d3 ? 'block' : 'none';
-  if (d3) { cx = ovx; cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, ov.width, ov.height); cx.translate(MG, MG); }   // 3D: кий, прицел и эффекты рисуются на прозрачном слое над шарами
+  if (d3) { cx = ovx; cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, ov.width, ov.height); cx.translate(MG, MG); G3.poses = {}; }   // 3D: кий, прицел и эффекты рисуются на прозрачном слое над шарами
   else {
   const portrait = ch > cw, s = portrait ? Math.min(ch / W, cw / H) : Math.min(cw / W, ch / H);
   tblScale = s; placeSide((cw - (portrait ? H : W) * s) / 2);
@@ -748,7 +749,7 @@ $('#mn').onclick = () => show('#menu');
 $('#resume').onclick = () => show('#menu', false);
 function openSub(id, from) { rulesBack = from; show(from, false); show(id); }
 $('#r1').onclick = () => { openSub('#rules', '#menu'); demoSelect(demo.i); };
-$('#s1').onclick = () => { renderSkins(); openSub('#set', '#menu'); };
+$('#s1').onclick = () => { openSub('#set', '#menu'); renderSkins(); };
 $('#achievement-open').onclick = () => { rulesBack = '#menu'; renderAchievements(); openSub('#ach', '#menu'); };
 $('#achievement-back').onclick = () => { show('#ach', false); show(rulesBack); };
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
@@ -861,6 +862,7 @@ setTimeout(() => EM.forEach(e => { if (typeof e !== 'string') new Image().src = 
 /* ---------- кий: свой, соперника и удар ---------- */
 let oppAim = null, oa = 0, op = 60, strike = null, lastAim = 0;
 function drawCue(c, a, pull, al, off, who) {
+  if (use3d() && cx === ovx) { G3.poses[who === 'opp' ? 'opp' : 'me'] = { kind: cueSkinOf(who), x: c.x, y: c.y, a, pull, off: off || 0 }; return; }
   if (cueSkinOf(who) === 'candy') return drawCandyCue(c, a, pull, al, off);
   if (cueSkinOf(who) === 'tree') return drawTreeCue(cx, c, a, pull, al, off, who === 'opp' ? swayOp : swayMe);
   const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, L = 200;
@@ -1225,6 +1227,7 @@ function renderSkins() {
     grid.append(b);
   });
   $('#sknote').textContent = SKIN_NOTES[skinCat] || '';
+  if (typeof show3dPreview === 'function' && typeof G3 !== 'undefined' && G3) show3dPreview();
 }
 function setTable(v) { table = v; try { localStorage.setItem('table', v); } catch (e) {} out({ t: 'table', v }); renderSkins(); }
 function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: cueSkinOf('me') }); renderSkins(); candyUI(); }
@@ -1666,7 +1669,7 @@ try { if (localStorage.getItem('gfx') === '3d') gfx = '3d'; } catch (e) {}
 function use3d() { return gfx === '3d' && !!G3; }
 function load3d() {
   if (G3 || gfxLoading) return; gfxLoading = true;
-  const start = () => { try { G3 = build3d(); gfxError = ''; } catch (e) { fail(); } gfxLoading = false; gfxUI(); };
+  const start = () => { try { G3 = build3d(); gfxError = ''; } catch (e) { fail(); } gfxLoading = false; gfxUI(); renderSkins(); };
   const fail = () => { gfxLoading = false; gfx = '2d'; gfxError = '3D не запустился на этом устройстве, оставил 2D.'; gfxUI(); };
   if (window.THREE) return start();
   const sc = document.createElement('script'); sc.src = THREE_URL; sc.onload = start; sc.onerror = () => { sc.remove(); fail(); }; document.head.append(sc);
@@ -1693,7 +1696,8 @@ function build3d() {
   const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(room, .04).texture; pm.dispose();
   scene.add(new T.HemisphereLight(0xfff4e6, 0x302418, .25));
   const sun = new T.DirectionalLight(0xffffff, .5); sun.position.set(-200, 500, 150); scene.add(sun);
-  const lay = (mesh, y) => { mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; scene.add(mesh); return mesh; };
+  const tableG = new T.Group(); scene.add(tableG);
+  const lay = (mesh, y, to) => { mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; (to || tableG).add(mesh); return mesh; };
   // сукно
   lay(new T.Mesh(new T.PlaneGeometry(W - 2 * M + 8, H - 2 * M + 8), new T.MeshStandardMaterial({ color: new T.Color(0x2e6b5e).convertSRGBToLinear(), roughness: .95, envMapIntensity: .25 })), 0);
   // борта: скруглённые углы и многосегментная фаска
@@ -1711,11 +1715,12 @@ function build3d() {
   const meshes = [], shadows = [];
   for (let i = 0; i < 16; i++) {
     const m = new T.Mesh(geo, new T.MeshPhysicalMaterial({ map: ballTexture(i), roughness: .3, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: .55 }));
-    m.rotation.set(.3, i * .7, Math.PI / 2 - .4); scene.add(m); meshes.push(m); shadows.push(lay(new T.Mesh(shGeo, shMat), .6));
+    m.rotation.set(.3, i * .7, Math.PI / 2 - .4); scene.add(m); meshes.push(m); shadows.push(lay(new T.Mesh(shGeo, shMat), .6, scene));
   }
   const tex = new T.CanvasTexture(ov); tex.encoding = T.sRGBEncoding; tex.minFilter = T.LinearFilter; tex.generateMipmaps = false;
-  const top = lay(new T.Mesh(new T.PlaneGeometry(ov.width, ov.height), new T.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })), 17); top.renderOrder = 10;
-  return { T, renderer, scene, cam, meshes, shadows, tex, railMat, prev: [], size: '', snow: null, snowTex: null, baseTex: meshes[0].material.map, ray: new T.Raycaster(), plane: new T.Plane(new T.Vector3(0, 1, 0), -R) };
+  const top = lay(new T.Mesh(new T.PlaneGeometry(ov.width, ov.height), new T.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })), 17, scene); top.renderOrder = 10;
+  const decor = winterDecor(T); tableG.add(decor);
+  return { T, renderer, scene, cam, tableG, decor, poses: {}, cues: {}, meshes, shadows, tex, railMat, prev: [], size: '', snow: null, snowTex: null, baseTex: meshes[0].material.map, ray: new T.Raycaster(), plane: new T.Plane(new T.Vector3(0, 1, 0), -R) };
 }
 // камера подбирается так, чтобы стол целиком помещался на экране (вертикально или горизонтально)
 function fit3d() {
@@ -1737,7 +1742,8 @@ function render3d() {
   tblScale = G3.scale || 1; placeSide(G3.free || 0);
   toL = (x, y) => { G3.ray.setFromCamera({ x: x / cw * 2 - 1, y: 1 - y / ch * 2 }, cam); const v = G3.ray.ray.intersectPlane(G3.plane, new T.Vector3()); return v ? [v.x + W / 2, v.z + H / 2] : [0, 0]; };
   const snow = cueSkin() === 'snow';
-  if (snow !== G3.snow) { G3.snow = snow; if (snow && !G3.snowTex) G3.snowTex = ballTexture(0, true); meshes[0].material.map = snow ? G3.snowTex : G3.baseTex; }
+  if (snow !== G3.snow) { G3.snow = snow; if (snow && !G3.snowTex) G3.snowTex = ballTexture(0, true); dressBall(meshes[0], snow); }
+  G3.decor.visible = table === 'winter'; place3dCues();
   G3.railMat.color.set(table === 'winter' ? 0x9dbfd4 : 0x5a3018).convertSRGBToLinear();
   balls.forEach((b, i) => {
     const m = meshes[i]; m.visible = shadows[i].visible = b.on; if (!b.on) { prev[i] = null; return; }
@@ -1751,8 +1757,109 @@ function gfxUI() {
   $('#g2').classList.toggle('ghost', gfx !== '2d'); $('#g3').classList.toggle('ghost', gfx !== '3d');
   $('#gn').textContent = gfxError || (gfx === '3d' ? (G3 ? 'Объёмный стол, гладкие борта и лакированные шары.' : 'Загружаю 3D…') : 'Классический вид сверху. Работает быстрее всего.');
 }
-function setGfx(v) { gfx = v; gfxError = ''; try { localStorage.setItem('gfx', v); } catch (e) {} sideFree = -1; if (v === '3d') load3d(); gfxUI(); }
+function setGfx(v) { gfx = v; gfxError = ''; try { localStorage.setItem('gfx', v); } catch (e) {} sideFree = -1; if (v === '3d') load3d(); gfxUI(); if (G3) show3dPreview(); }
 $('#g2').onclick = () => setGfx('2d'); $('#g3').onclick = () => setGfx('3d'); gfxUI(); if (gfx === '3d') load3d();
+
+/* ---------- 3D-скины ---------- */
+const lin = h => new THREE.Color(h).convertSRGBToLinear();
+const gloss = (h, o) => new THREE.MeshPhysicalMaterial(Object.assign({ color: lin(h), roughness: .3, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: .55 }, o));
+// снежок: неровный комок вместо гладкого шара
+function snowGeo(T) {
+  const g = new T.SphereGeometry(R, 48, 32), p = g.attributes.position, v = new T.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.multiplyScalar(1 + .045 * Math.sin(v.x * 1.3) * Math.sin(v.y * 1.1 + 2) + .035 * Math.sin(v.z * 1.9 + v.x)); p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals(); return g;
+}
+function dressBall(m, snow) {
+  if (!m.userData.smooth) m.userData.smooth = m.geometry;
+  m.geometry = snow ? (G3.snowG || (G3.snowG = snowGeo(G3.T))) : m.userData.smooth;
+  m.material.map = snow ? G3.snowTex : G3.baseTex; m.material.roughness = snow ? .75 : .3; m.material.clearcoat = snow ? .35 : 1; m.material.needsUpdate = true;
+}
+function winterDecor(T) {
+  const g = new T.Group(), snow = gloss(0xf4f9ff, { roughness: .8, clearcoat: .2 }), ice = gloss(0xbfe6ff, { roughness: .1, metalness: .2 });
+  const ball = new T.SphereGeometry(1, 20, 14), add = (mat, x, y, z, sx, sy, sz) => { const m = new T.Mesh(ball, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); g.add(m); };
+  for (const x of [-1, 1]) for (const z of [-1, 1]) for (let i = 0; i < 4; i++) { add(snow, x * (W / 2 - 34 - i * 17), 16, z * (H / 2 - 11), 15 - i * 2.4, 7 - i, 10 - i); add(snow, x * (W / 2 - 11), 16, z * (H / 2 - 34 - i * 17), 10 - i, 7 - i, 15 - i * 2.4); }
+  for (let i = -3; i <= 3; i++) if (i) for (const z of [-1, 1]) add(ice, i * 95, 18, z * (H / 2 - 14), 4, 3, 4);
+  return g;
+}
+// кий: x от наконечника к рукояти
+function makeCue(kind) {
+  const T = THREE, g = new T.Group();
+  const rod = (x0, x1, r0, r1, mat, to) => { const m = new T.Mesh(new T.CylinderGeometry(r1, r0, x1 - x0, 24), mat); m.rotation.z = -Math.PI / 2; m.position.x = (x0 + x1) / 2; (to || g).add(m); return m; };
+  if (kind === 'tree') {
+    g.userData.tiers = [];
+    const ball = new T.SphereGeometry(3.2, 20, 14);
+    for (let k = 0; k < TREE_N; k++) {
+      const tier = new T.Group(); tier.position.x = tierA(k); g.add(tier); g.userData.tiers.push(tier);
+      const hw = tierHW(k); rod(0, TIER_LEN, .6, hw, gloss(k % 2 ? 0x2ea05a : 0x1f8548, { roughness: .6, clearcoat: .4, flatShading: false }), tier);
+      const ring = new T.Mesh(new T.TorusGeometry(hw * .93, .9, 10, 40), gloss(0xffd36b, { metalness: .7 })); ring.rotation.y = Math.PI / 2; ring.position.x = TIER_LEN - 3; tier.add(ring);
+    }
+    g.userData.orn = TREE_ORN.map(([k], i) => { const m = new T.Mesh(ball, gloss([0xffd36b, 0xff5a5f, 0x5aa9ff, 0xe8eef5][i % 4])), an = i * 2.4, r = tierHW(k) * .9; m.position.set(TIER_LEN * .86, Math.cos(an) * r, Math.sin(an) * r); g.userData.tiers[k].add(m); return m; });
+    rod(TREE_L - 8, TREE_L + 14, 5, 5, gloss(0x7d4b2a));
+    const star = new T.Mesh(new T.OctahedronGeometry(5.5), gloss(0xffd54a, { metalness: .6, emissive: lin(0x6a4a00) })); star.position.x = 2; g.add(star); g.userData.star = star;
+  } else if (kind === 'candy') {
+    const pts = []; for (let x = 0; x <= 188; x += 188 / 40) pts.push(new T.Vector3(x, 0, 0));
+    for (let i = 1; i <= 16; i++) { const a = -Math.PI / 2 + Math.PI * i / 16; pts.push(new T.Vector3(188 + Math.cos(a) * 11, 0, 11 + Math.sin(a) * 11)); }
+    pts.push(new T.Vector3(176, 0, 22));
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#fff6f0'; q.fillRect(0, 0, 1024, 64); q.fillStyle = '#d92027';
+    for (let x = -64; x < 1024; x += 64) { q.beginPath(); q.moveTo(x, 0); q.lineTo(x + 32, 0); q.lineTo(x + 96, 64); q.lineTo(x + 64, 64); q.fill(); }
+    const tex = new T.CanvasTexture(c); tex.encoding = T.sRGBEncoding;
+    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 160, 4.2, 20), gloss(0xffffff, { map: tex, roughness: .18 })));
+    for (const [x, z] of [[0, 0], [176, 22]]) { const cap = new T.Mesh(new T.SphereGeometry(4.2, 20, 14), gloss(0xfff6f0)); cap.position.set(x, 0, z); g.add(cap); }
+  } else {
+    rod(0, 5, 1.7, 1.8, gloss(0x6fa8c9)); rod(5, 14, 1.8, 2, gloss(0xf4efe4)); rod(14, 130, 2, 3.4, gloss(0xd9b47a)); rod(130, 134, 3.5, 3.5, gloss(0xc9a25a, { metalness: .9 })); rod(134, 200, 3.4, 4.3, gloss(0x3b2313));
+    const cap = new T.Mesh(new T.SphereGeometry(4.3, 20, 14), gloss(0x14100c)); cap.position.x = 200; g.add(cap);
+  }
+  return g;
+}
+function animateCue(g, st) {
+  if (!g.userData.tiers) return;
+  g.userData.tiers.forEach((t, k) => { t.rotation.y = -st.th[k]; t.scale.set(1, st.sc[k], st.sc[k]); });
+  g.userData.orn.forEach(m => m.visible = performance.now() > st.hide); g.userData.star.rotation.x = performance.now() / 600;
+}
+function place3dCues() {
+  Object.values(G3.cues).forEach(m => m.visible = false);
+  for (const who in G3.poses) {
+    const q = G3.poses[who], key = who + q.kind, st = who === 'opp' ? swayOp : swayMe;
+    let m = G3.cues[key]; if (!m) { m = G3.cues[key] = makeCue(q.kind); m.rotation.order = 'YZX'; G3.scene.add(m); }
+    const dx = Math.cos(q.a), dy = Math.sin(q.a), d = R + 5 + q.pull;
+    m.visible = true; m.position.set(q.x - dx * d - dy * q.off - W / 2, R + 6, q.y - dy * d + dx * q.off - H / 2); m.rotation.set(0, Math.PI - q.a, .06);
+    if (q.kind === 'tree') { treeUpdate(st, q.a, gdt); animateCue(m, st); }
+  }
+}
+// вращающийся предпросмотр на экране скинов
+let PV = null, pvRaf = 0, pvKey = '', pvObj = null;
+function show3dPreview() {
+  const on = gfx === '3d' && !!G3; $('#pv3').style.display = on ? 'block' : 'none'; pvKey = '';
+  if (on && !pvRaf) pvRaf = requestAnimationFrame(pvLoop);
+}
+function pvLoop(t) {
+  pvRaf = 0; if (!use3d() || !$('#set').classList.contains('show')) return;
+  const T = THREE;
+  if (!PV) {
+    const renderer = new T.WebGLRenderer({ canvas: $('#pv3'), antialias: true, alpha: true }); renderer.outputEncoding = T.sRGBEncoding; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 2, 1, 5000), room = new T.Scene(); room.background = new T.Color(0x4a3c30);
+    for (const [x, y, z] of [[0, 400, 100], [-400, 100, 200]]) { const m = new T.Mesh(new T.BoxGeometry(200, 60, 100), new T.MeshBasicMaterial({ color: new T.Color(4, 4, 4) })); m.position.set(x, y, z); room.add(m); }
+    scene.environment = new T.PMREMGenerator(renderer).fromScene(room, .04).texture;
+    scene.add(new T.HemisphereLight(0xfff4e6, 0x302418, .45)); const l = new T.DirectionalLight(0xffffff, .6); l.position.set(100, 300, 200); scene.add(l);
+    PV = { renderer, scene, cam };
+  }
+  const { renderer, scene, cam } = PV, sel = skinCat === 'ball' ? ballSkin : skinCat === 'table' ? table : cueSkinOf('me'), key = skinCat + sel;
+  const w = $('#pv3').clientWidth || 280; renderer.setSize(w, w / 2, false);
+  if (key !== pvKey) {
+    pvKey = key; if (pvObj) scene.remove(pvObj); pvObj = new T.Group(); scene.add(pvObj);
+    let dist, y;
+    if (skinCat === 'ball') {
+      if (sel === 'snow' && !G3.snowTex) G3.snowTex = ballTexture(0, true);
+      pvObj.add(new T.Mesh(sel === 'snow' ? snowGeo(T) : new T.SphereGeometry(R, 48, 32), gloss(0xffffff, { map: sel === 'snow' ? G3.snowTex : G3.baseTex, roughness: sel === 'snow' ? .75 : .25, clearcoat: sel === 'snow' ? .35 : 1 }))); dist = 48; y = 10;
+    } else if (skinCat === 'cue') { const m = makeCue(sel); m.position.x = -100; pvObj.add(m); dist = 300; y = 55; }
+    else { const m = G3.tableG.clone(); pvObj.add(m); pvObj.userData.decor = m.children[G3.tableG.children.indexOf(G3.decor)]; dist = 1500; y = 850; }
+    cam.position.set(0, y, dist); cam.lookAt(0, 0, 0);
+  }
+  if (skinCat === 'table') { pvObj.userData.decor.visible = table === 'winter'; G3.railMat.color.set(table === 'winter' ? 0x9dbfd4 : 0x5a3018).convertSRGBToLinear(); pvObj.rotation.y = Math.sin(t / 1800) * .35; }
+  else if (skinCat === 'cue') { pvObj.rotation.set(t / 900, Math.sin(t / 1600) * .25, .12); animateCue(pvObj.children[0], newTreeState()); }
+  else pvObj.rotation.y = t / 1200;
+  renderer.render(scene, cam); pvRaf = requestAnimationFrame(pvLoop);
+}
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
